@@ -13,11 +13,11 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aOffset;
 layout(location = 2) in float aHeat;
 uniform mat4 uMVP;
-uniform int uHiddenLayers;
+uniform int uShownLayers;
 out float vHeat;
 void main() {
     vHeat = aHeat;
-    if (aOffset.y > float(uHiddenLayers)) {
+    if (aOffset.y > float(uShownLayers - 0.1)) {
         gl_Position = vec4(1e10, 1e10, 1e10, 1.0);
         return;
     }
@@ -31,7 +31,7 @@ in float vHeat;
 out vec4 FragColor;
 void main() {
     float red = min(1.0, 0.1 * log2(vHeat));
-    FragColor = vec4(red, 0.0, 0.0, 1.0);
+    FragColor = vec4(red, 0.0, 0.0, 0.9);
 }
 """
 
@@ -48,7 +48,7 @@ PROBE_FRAGMENT_SHADER = """
 #version 330 core
 out vec4 FragColor;
 void main() {
-    FragColor = vec4(1.0, 0.0, 1.0, 1.0);
+    FragColor = vec4(1.0, 0.0, 1.0, 0.9);
 }
 """
 
@@ -71,22 +71,25 @@ def create_shader_program(vs_source, fs_source):
         raise Exception(f"Program link error: {glGetProgramInfoLog(program)}")
     return program
 
-def create_probe_cube():
-    s = 0.25
+def create_cuboid(sx, sy, sz):
+    hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
     return np.array([
-        -s, -s,  s,   s, -s,  s,   s,  s,  s,
-         s,  s,  s,  -s,  s,  s,  -s, -s,  s,
-         s, -s, -s,  -s, -s, -s,  -s,  s, -s,
-        -s,  s, -s,   s,  s, -s,   s, -s, -s,
-        -s,  s, -s,  -s,  s,  s,   s,  s,  s,
-         s,  s,  s,   s,  s, -s,  -s,  s, -s,
-         s, -s, -s,   s, -s,  s,  -s, -s,  s,
-        -s, -s,  s,  -s, -s, -s,   s, -s, -s,
-         s, -s,  s,   s, -s, -s,   s,  s, -s,
-         s,  s, -s,   s,  s,  s,   s, -s,  s,
-        -s, -s, -s,  -s, -s,  s,  -s,  s,  s,
-        -s,  s,  s,  -s,  s, -s,  -s, -s, -s,
+        -hx, -hy,  hz,   hx, -hy,  hz,   hx,  hy,  hz,
+         hx,  hy,  hz,  -hx,  hy,  hz,  -hx, -hy,  hz,
+         hx, -hy, -hz,  -hx, -hy, -hz,  -hx,  hy, -hz,
+        -hx,  hy, -hz,   hx,  hy, -hz,   hx, -hy, -hz,
+        -hx,  hy, -hz,  -hx,  hy,  hz,   hx,  hy,  hz,
+         hx,  hy,  hz,   hx,  hy, -hz,  -hx,  hy, -hz,
+         hx, -hy, -hz,   hx, -hy,  hz,  -hx, -hy,  hz,
+        -hx, -hy,  hz,  -hx, -hy, -hz,   hx, -hy, -hz,
+         hx, -hy,  hz,   hx, -hy, -hz,   hx,  hy, -hz,
+         hx,  hy, -hz,   hx,  hy,  hz,   hx, -hy,  hz,
+        -hx, -hy, -hz,  -hx, -hy,  hz,  -hx,  hy,  hz,
+        -hx,  hy,  hz,  -hx,  hy, -hz,  -hx, -hy, -hz,
     ], dtype='float32')
+
+def create_probe_cube():
+    return create_cuboid(0.5, 2, 0.5)
 
 def create_probe_vao(program):
     cube = create_probe_cube()
@@ -104,20 +107,7 @@ def create_probe_vao(program):
     return vao
 
 def create_cube():
-    return np.array([
-        -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,
-         0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5, -0.5,  0.5,
-         0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,
-        -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,   0.5, -0.5, -0.5,
-        -0.5,  0.5, -0.5,  -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,
-         0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
-         0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
-        -0.5, -0.5,  0.5,  -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,
-         0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,
-         0.5,  0.5, -0.5,   0.5,  0.5,  0.5,   0.5, -0.5,  0.5,
-        -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,
-        -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,  -0.5, -0.5, -0.5,
-    ], dtype='float32')
+    return create_cuboid(1.0, 1.0, 1.0)
 
 def generate_voxel_data():
     positions = []
@@ -183,11 +173,13 @@ def main():
     gluPerspective(45, (display[0]/display[1]), 0.1, 100.0)
     glMatrixMode(GL_MODELVIEW)
     glEnable(GL_DEPTH_TEST)
+    glEnable(GL_BLEND)
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
     vao, instance_count, n_layers = create_voxel_vao(program)
     mvp_loc = glGetUniformLocation(program, "uMVP")
-    hidden_loc = glGetUniformLocation(program, "uHiddenLayers")
+    shown_layers_loc = glGetUniformLocation(program, "uShownLayers")
 
     probe_program = create_shader_program(PROBE_VERTEX_SHADER, PROBE_FRAGMENT_SHADER)
     probe_vao = create_probe_vao(probe_program)
@@ -261,7 +253,7 @@ def main():
 
         glUseProgram(program)
         glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, get_mvp())
-        glUniform1i(hidden_loc, hidden_layers)
+        glUniform1i(shown_layers_loc, n_layers - hidden_layers)
         glBindVertexArray(vao)
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, instance_count)
 
