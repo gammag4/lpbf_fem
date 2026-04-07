@@ -2,25 +2,104 @@ import pygame
 from pygame.locals import *
 from OpenGL.GL import *
 from OpenGL.GLU import *
+import numpy as np
+import ctypes
 import math
 
+def create_cube():
+    return np.array([
+        -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,
+         0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5, -0.5,  0.5,
+         0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,
+        -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,   0.5, -0.5, -0.5,
+        -0.5,  0.5, -0.5,  -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,
+         0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
+         0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
+        -0.5, -0.5,  0.5,  -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,
+         0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,
+         0.5,  0.5, -0.5,   0.5,  0.5,  0.5,   0.5, -0.5,  0.5,
+        -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,
+        -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,  -0.5, -0.5, -0.5,
+    ], dtype='float32')
 
-# Voxel Geometry Setup
-vertices = [(1,0,0), (1,1,0), (0,1,0), (0,0,0), (1,0,1), (1,1,1), (0,0,1), (0,1,1)]
-surfaces = [(0,1,2,3), (3,2,7,6), (6,7,5,4), (4,5,1,0), (1,5,7,2), (4,0,3,6)]
+VERTEX_SHADER = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aOffset;
+uniform mat4 uMVP;
+void main() {
+    gl_Position = uMVP * vec4(aPos + aOffset, 1.0);
+}
+"""
 
+FRAGMENT_SHADER = """
+#version 330 core
+out vec4 FragColor;
+void main() {
+    FragColor = vec4(0.1, 0.7, 0.2, 1.0);
+}
+"""
 
-def draw_voxel(position):
-    glPushMatrix()
-    glTranslatef(*position)
-    glBegin(GL_QUADS)
-    for surface in surfaces:
-        for vertex in surface:
-            glColor3fv((0.1, 0.7, 0.2))
-            glVertex3fv(vertices[vertex])
-    glEnd()
-    glPopMatrix()
+def compile_shader(source, shader_type):
+    shader = glCreateShader(shader_type)
+    glShaderSource(shader, source)
+    glCompileShader(shader)
+    if glGetShaderiv(shader, GL_COMPILE_STATUS) != GL_TRUE:
+        raise Exception(f"Shader compile error: {glGetShaderInfoLog(shader)}")
+    return shader
 
+def create_shader_program():
+    vs = compile_shader(VERTEX_SHADER, GL_VERTEX_SHADER)
+    fs = compile_shader(FRAGMENT_SHADER, GL_FRAGMENT_SHADER)
+    program = glCreateProgram()
+    glAttachShader(program, vs)
+    glAttachShader(program, fs)
+    glLinkProgram(program)
+    if glGetProgramiv(program, GL_LINK_STATUS) != GL_TRUE:
+        raise Exception(f"Program link error: {glGetProgramInfoLog(program)}")
+    return program
+
+def generate_positions():
+    positions = []
+    for x in range(10):
+        for y in range(4):
+            for z in range(10):
+                positions.extend([x, y, z])
+    return np.array(positions, dtype='float32')
+
+def create_voxel_vao(program):
+    cube = create_cube()
+    positions = generate_positions()
+    instance_count = len(positions) // 3
+
+    vao = glGenVertexArrays(1)
+    glBindVertexArray(vao)
+
+    vbo = glGenBuffers(1)
+    glBindBuffer(GL_ARRAY_BUFFER, vbo)
+    glBufferData(GL_ARRAY_BUFFER, cube.nbytes, cube, GL_STATIC_DRAW)
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, None)
+    glEnableVertexAttribArray(0)
+
+    instance_vbo = glGenBuffers(1)
+    glBindBuffer(GL_ARRAY_BUFFER, instance_vbo)
+    glBufferData(GL_ARRAY_BUFFER, positions.nbytes, positions, GL_STATIC_DRAW)
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 0, None)
+    glEnableVertexAttribArray(1)
+    glVertexAttribDivisor(1, 1)
+
+    glBindVertexArray(0)
+    return vao, instance_count
+
+def get_mvp():
+    mv = (ctypes.c_float * 16)()
+    glGetFloatv(GL_MODELVIEW_MATRIX, mv)
+    proj = (ctypes.c_float * 16)()
+    glGetFloatv(GL_PROJECTION_MATRIX, proj)
+    mv_mat = np.array(mv, dtype='float32').reshape(4, 4, order='F')
+    proj_mat = np.array(proj, dtype='float32').reshape(4, 4, order='F')
+    mvp = np.dot(proj_mat, mv_mat)
+    return mvp.flatten(order='F').ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 
 def main():
     pygame.init()
@@ -33,8 +112,12 @@ def main():
     glLoadIdentity()
     gluPerspective(45, (display[0]/display[1]), 0.1, 100.0)
     glMatrixMode(GL_MODELVIEW)
+    glEnable(GL_DEPTH_TEST)
 
-    # Initial Camera State
+    program = create_shader_program()
+    vao, instance_count = create_voxel_vao(program)
+    mvp_loc = glGetUniformLocation(program, "uMVP")
+
     cam_pos = [0.0, 0.0, -10.0]
     yaw, pitch = 0.0, 0.0
     clock = pygame.time.Clock()
@@ -45,38 +128,26 @@ def main():
                 pygame.quit()
                 return
 
-        # 1. Mouse Look (Yaw & Pitch)
         mouse_dx, mouse_dy = pygame.mouse.get_rel()
         yaw += mouse_dx * 0.1
         pitch += mouse_dy * 0.1
-        pitch = max(-89, min(89, pitch)) # Prevent camera flip
+        pitch = max(-89, min(89, pitch))
 
-        # 2. Calculate Directional Vectors
         yaw_rad = math.radians(yaw)
         pitch_rad = math.radians(pitch)
 
-        # Forward Vector: Where the camera is looking
         forward = [
             -math.sin(yaw_rad) * math.cos(pitch_rad),
             math.sin(pitch_rad),
             math.cos(yaw_rad) * math.cos(pitch_rad)
         ]
-        
-        # Right Vector: 90 degrees to the side for strafing
-        right = [
-            -math.cos(yaw_rad),
-            0,
-            -math.sin(yaw_rad)
-        ]
-        
-        # Up Vector: Points "up" relative to the camera's current tilt
+        right = [-math.cos(yaw_rad), 0, -math.sin(yaw_rad)]
         up = [
             -math.sin(yaw_rad) * math.sin(pitch_rad),
             -math.cos(pitch_rad),
             math.cos(yaw_rad) * math.sin(pitch_rad)
         ]
 
-        # 3. Handle WASD Movement
         keys = pygame.key.get_pressed()
         speed = 0.2
         if keys[K_w]:
@@ -92,25 +163,19 @@ def main():
         if keys[K_LCTRL]:
             for i in range(3): cam_pos[i] -= up[i] * speed
 
-        # 4. Rendering logic
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        glEnable(GL_DEPTH_TEST)
         glLoadIdentity()
-
-        # Apply transformations (Rotate then Translate)
         glRotatef(pitch, 1, 0, 0)
         glRotatef(yaw, 0, 1, 0)
         glTranslatef(*cam_pos)
 
-        # Draw a floor of voxels
-        for x in range(10):
-            for y in range(0, 4):
-                for z in range(10):
-                    draw_voxel((x, y, z))
+        glUseProgram(program)
+        glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, get_mvp())
+        glBindVertexArray(vao)
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 36, instance_count)
 
         pygame.display.flip()
         clock.tick(60)
-
 
 if __name__ == "__main__":
     main()
