@@ -3,6 +3,7 @@ from pygame.locals import *
 from OpenGL.GL import *
 from OpenGL.GLU import *
 import numpy as np
+import random
 import ctypes
 import math
 
@@ -26,17 +27,22 @@ VERTEX_SHADER = """
 #version 330 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aOffset;
+layout(location = 2) in float aHeat;
 uniform mat4 uMVP;
+out float vHeat;
 void main() {
+    vHeat = aHeat;
     gl_Position = uMVP * vec4(aPos + aOffset, 1.0);
 }
 """
 
 FRAGMENT_SHADER = """
 #version 330 core
+in float vHeat;
 out vec4 FragColor;
 void main() {
-    FragColor = vec4(0.1, 0.7, 0.2, 1.0);
+    float red = min(1.0, 0.1 * log2(vHeat));
+    FragColor = vec4(red, 0.0, 0.0, 1.0);
 }
 """
 
@@ -59,17 +65,19 @@ def create_shader_program():
         raise Exception(f"Program link error: {glGetProgramInfoLog(program)}")
     return program
 
-def generate_positions():
+def generate_voxel_data():
     positions = []
-    for x in range(10):
-        for y in range(4):
-            for z in range(10):
+    heats = []
+    for x in range(20):
+        for y in range(20):
+            for z in range(20):
                 positions.extend([x, y, z])
-    return np.array(positions, dtype='float32')
+                heats.append(1.0 + random.random() * 255.0)
+    return np.array(positions, dtype='float32'), np.array(heats, dtype='float32')
 
 def create_voxel_vao(program):
     cube = create_cube()
-    positions = generate_positions()
+    positions, heats = generate_voxel_data()
     instance_count = len(positions) // 3
 
     vao = glGenVertexArrays(1)
@@ -87,6 +95,13 @@ def create_voxel_vao(program):
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 0, None)
     glEnableVertexAttribArray(1)
     glVertexAttribDivisor(1, 1)
+
+    heat_vbo = glGenBuffers(1)
+    glBindBuffer(GL_ARRAY_BUFFER, heat_vbo)
+    glBufferData(GL_ARRAY_BUFFER, heats.nbytes, heats, GL_STATIC_DRAW)
+    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, 0, None)
+    glEnableVertexAttribArray(2)
+    glVertexAttribDivisor(2, 1)
 
     glBindVertexArray(0)
     return vao, instance_count
