@@ -3,7 +3,6 @@ from pygame.locals import *
 from OpenGL.GL import *
 from OpenGL.GLU import *
 import numpy as np
-import random
 import ctypes
 import math
 
@@ -11,12 +10,14 @@ VERTEX_SHADER = """
 #version 330 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aOffset;
-layout(location = 2) in float aHeat;
 uniform mat4 uMVP;
 uniform int uShownLayers;
+uniform sampler3D uHeatTex;
+uniform vec3 uGridSize;
 out float vHeat;
 void main() {
-    vHeat = aHeat;
+    vec3 texCoord = (aOffset + 0.5) / uGridSize;
+    vHeat = texture(uHeatTex, texCoord).r;
     if (aOffset.y > float(uShownLayers - 0.1)) {
         gl_Position = vec4(1e10, 1e10, 1e10, 1.0);
         return;
@@ -31,7 +32,7 @@ in float vHeat;
 out vec4 FragColor;
 void main() {
     float red = min(1.0, 0.1 * log2(vHeat));
-    FragColor = vec4(red, 0.0, 0.0, 0.9);
+    FragColor = vec4(red, 0.0, 0.0, 1.0);
 }
 """
 
@@ -39,8 +40,9 @@ PROBE_VERTEX_SHADER = """
 #version 330 core
 layout(location = 0) in vec3 aPos;
 uniform mat4 uMVP;
+uniform vec3 uProbePos;
 void main() {
-    gl_Position = uMVP * vec4(aPos, 1.0);
+    gl_Position = uMVP * vec4(aPos + uProbePos, 1.0);
 }
 """
 
@@ -48,7 +50,7 @@ PROBE_FRAGMENT_SHADER = """
 #version 330 core
 out vec4 FragColor;
 void main() {
-    FragColor = vec4(1.0, 0.0, 1.0, 0.9);
+    FragColor = vec4(1.0, 0.0, 1.0, 1.0);
 }
 """
 
@@ -88,11 +90,12 @@ def create_cuboid(sx, sy, sz):
         -hx,  hy,  hz,  -hx,  hy, -hz,  -hx, -hy, -hz,
     ], dtype='float32')
 
-def create_probe_cube():
-    return create_cuboid(0.5, 2, 0.5)
+def create_probe_cube(height):
+    return create_cuboid(0.5, height, 0.5)
 
 def create_probe_vao(program):
-    cube = create_probe_cube()
+    probe_height = 2
+    cube = create_probe_cube(probe_height)
 
     vao = glGenVertexArrays(1)
     glBindVertexArray(vao)
@@ -104,26 +107,25 @@ def create_probe_vao(program):
     glEnableVertexAttribArray(0)
 
     glBindVertexArray(0)
-    return vao
+    return vao, probe_height
 
 def create_cube():
     return create_cuboid(1.0, 1.0, 1.0)
 
 def generate_voxel_data():
     positions = []
-    heats = []
-    n_layers = 20
-    for x in range(20):
-        for y in range(n_layers):
-            for z in range(20):
+    grid_size = (20, 20, 20)
+    for x in range(grid_size[0]):
+        for y in range(grid_size[1]):
+            for z in range(grid_size[2]):
                 positions.extend([x, y, z])
-                heats.append(1.0 + random.random() * 255.0)
-    return np.array(positions, dtype='float32'), np.array(heats, dtype='float32'), n_layers
+    return np.array(positions, dtype='float32'), grid_size
 
 def create_voxel_vao(program):
     cube = create_cube()
-    positions, heats, n_layers = generate_voxel_data()
+    positions, grid_size = generate_voxel_data()
     instance_count = len(positions) // 3
+    n_layers = grid_size[1]
 
     vao = glGenVertexArrays(1)
     glBindVertexArray(vao)
@@ -141,15 +143,8 @@ def create_voxel_vao(program):
     glEnableVertexAttribArray(1)
     glVertexAttribDivisor(1, 1)
 
-    heat_vbo = glGenBuffers(1)
-    glBindBuffer(GL_ARRAY_BUFFER, heat_vbo)
-    glBufferData(GL_ARRAY_BUFFER, heats.nbytes, heats, GL_STATIC_DRAW)
-    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, 0, None)
-    glEnableVertexAttribArray(2)
-    glVertexAttribDivisor(2, 1)
-
     glBindVertexArray(0)
-    return vao, instance_count, n_layers
+    return vao, instance_count, n_layers, grid_size
 
 def get_mvp():
     mv = (ctypes.c_float * 16)()
@@ -170,20 +165,33 @@ def main():
 
     glMatrixMode(GL_PROJECTION)
     glLoadIdentity()
-    gluPerspective(45, (display[0]/display[1]), 0.1, 100.0)
+    gluPerspective(45, (display[0] / display[1]), 0.1, 100.0)
     glMatrixMode(GL_MODELVIEW)
     glEnable(GL_DEPTH_TEST)
     glEnable(GL_BLEND)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
-    vao, instance_count, n_layers = create_voxel_vao(program)
+    vao, instance_count, n_layers, grid_size = create_voxel_vao(program)
     mvp_loc = glGetUniformLocation(program, "uMVP")
     shown_layers_loc = glGetUniformLocation(program, "uShownLayers")
+    heat_tex_loc = glGetUniformLocation(program, "uHeatTex")
+    grid_size_loc = glGetUniformLocation(program, "uGridSize")
+
+    heat_tex = glGenTextures(1)
+    glBindTexture(GL_TEXTURE_3D, heat_tex)
+    heat_data = np.random.rand(grid_size[0], grid_size[1], grid_size[2]).astype('float32') * (1024.0 - 1.0) + 1.0
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, grid_size[0], grid_size[1], grid_size[2], 0, GL_RED, GL_FLOAT, heat_data)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
 
     probe_program = create_shader_program(PROBE_VERTEX_SHADER, PROBE_FRAGMENT_SHADER)
-    probe_vao = create_probe_vao(probe_program)
+    probe_vao, probe_height = create_probe_vao(probe_program)
     probe_mvp_loc = glGetUniformLocation(probe_program, "uMVP")
+    probe_pos_loc = glGetUniformLocation(probe_program, "uProbePos")
 
     cam_pos = [0.0, 0.0, -10.0]
     probe_pos = [0.0, 0.0, 0.0]
@@ -245,6 +253,14 @@ def main():
         if keys[K_u]: probe_pos[2] -= cube_speed
         if keys[K_o]: probe_pos[2] += cube_speed
 
+        # Update FEM stuff
+
+        probe_origin = [*probe_pos]
+        probe_origin[1] -= probe_height / 2 + 0.001 # just in case the probe is right in the face of a voxel
+        # TODO
+
+        # Draw
+
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         glLoadIdentity()
         glRotatef(pitch, 1, 0, 0)
@@ -254,16 +270,18 @@ def main():
         glUseProgram(program)
         glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, get_mvp())
         glUniform1i(shown_layers_loc, n_layers - hidden_layers)
+        glUniform1i(heat_tex_loc, 0)
+        glUniform3f(grid_size_loc, float(grid_size[0]), float(grid_size[1]), float(grid_size[2]))
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_3D, heat_tex)
         glBindVertexArray(vao)
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, instance_count)
 
         glUseProgram(probe_program)
-        glPushMatrix()
-        glTranslatef(*probe_pos)
         glUniformMatrix4fv(probe_mvp_loc, 1, GL_FALSE, get_mvp())
+        glUniform3f(probe_pos_loc, *probe_pos)
         glBindVertexArray(probe_vao)
         glDrawArrays(GL_TRIANGLES, 0, 36)
-        glPopMatrix()
 
         pygame.display.flip()
         clock.tick(60)
