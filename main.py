@@ -7,22 +7,6 @@ import random
 import ctypes
 import math
 
-def create_cube():
-    return np.array([
-        -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,
-         0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5, -0.5,  0.5,
-         0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,
-        -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,   0.5, -0.5, -0.5,
-        -0.5,  0.5, -0.5,  -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,
-         0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
-         0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
-        -0.5, -0.5,  0.5,  -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,
-         0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,
-         0.5,  0.5, -0.5,   0.5,  0.5,  0.5,   0.5, -0.5,  0.5,
-        -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,
-        -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,  -0.5, -0.5, -0.5,
-    ], dtype='float32')
-
 VERTEX_SHADER = """
 #version 330 core
 layout(location = 0) in vec3 aPos;
@@ -51,6 +35,23 @@ void main() {
 }
 """
 
+PROBE_VERTEX_SHADER = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+uniform mat4 uMVP;
+void main() {
+    gl_Position = uMVP * vec4(aPos, 1.0);
+}
+"""
+
+PROBE_FRAGMENT_SHADER = """
+#version 330 core
+out vec4 FragColor;
+void main() {
+    FragColor = vec4(1.0, 0.0, 1.0, 1.0);
+}
+"""
+
 def compile_shader(source, shader_type):
     shader = glCreateShader(shader_type)
     glShaderSource(shader, source)
@@ -59,9 +60,9 @@ def compile_shader(source, shader_type):
         raise Exception(f"Shader compile error: {glGetShaderInfoLog(shader)}")
     return shader
 
-def create_shader_program():
-    vs = compile_shader(VERTEX_SHADER, GL_VERTEX_SHADER)
-    fs = compile_shader(FRAGMENT_SHADER, GL_FRAGMENT_SHADER)
+def create_shader_program(vs_source, fs_source):
+    vs = compile_shader(vs_source, GL_VERTEX_SHADER)
+    fs = compile_shader(fs_source, GL_FRAGMENT_SHADER)
     program = glCreateProgram()
     glAttachShader(program, vs)
     glAttachShader(program, fs)
@@ -69,6 +70,54 @@ def create_shader_program():
     if glGetProgramiv(program, GL_LINK_STATUS) != GL_TRUE:
         raise Exception(f"Program link error: {glGetProgramInfoLog(program)}")
     return program
+
+def create_probe_cube():
+    s = 0.25
+    return np.array([
+        -s, -s,  s,   s, -s,  s,   s,  s,  s,
+         s,  s,  s,  -s,  s,  s,  -s, -s,  s,
+         s, -s, -s,  -s, -s, -s,  -s,  s, -s,
+        -s,  s, -s,   s,  s, -s,   s, -s, -s,
+        -s,  s, -s,  -s,  s,  s,   s,  s,  s,
+         s,  s,  s,   s,  s, -s,  -s,  s, -s,
+         s, -s, -s,   s, -s,  s,  -s, -s,  s,
+        -s, -s,  s,  -s, -s, -s,   s, -s, -s,
+         s, -s,  s,   s, -s, -s,   s,  s, -s,
+         s,  s, -s,   s,  s,  s,   s, -s,  s,
+        -s, -s, -s,  -s, -s,  s,  -s,  s,  s,
+        -s,  s,  s,  -s,  s, -s,  -s, -s, -s,
+    ], dtype='float32')
+
+def create_probe_vao(program):
+    cube = create_probe_cube()
+
+    vao = glGenVertexArrays(1)
+    glBindVertexArray(vao)
+    
+    vbo = glGenBuffers(1)
+    glBindBuffer(GL_ARRAY_BUFFER, vbo)
+    glBufferData(GL_ARRAY_BUFFER, cube.nbytes, cube, GL_STATIC_DRAW)
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, None)
+    glEnableVertexAttribArray(0)
+
+    glBindVertexArray(0)
+    return vao
+
+def create_cube():
+    return np.array([
+        -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,
+         0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5, -0.5,  0.5,
+         0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,
+        -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,   0.5, -0.5, -0.5,
+        -0.5,  0.5, -0.5,  -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,
+         0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
+         0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
+        -0.5, -0.5,  0.5,  -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,
+         0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,
+         0.5,  0.5, -0.5,   0.5,  0.5,  0.5,   0.5, -0.5,  0.5,
+        -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,
+        -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,  -0.5, -0.5, -0.5,
+    ], dtype='float32')
 
 def generate_voxel_data():
     positions = []
@@ -135,12 +184,17 @@ def main():
     glMatrixMode(GL_MODELVIEW)
     glEnable(GL_DEPTH_TEST)
 
-    program = create_shader_program()
+    program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
     vao, instance_count, n_layers = create_voxel_vao(program)
     mvp_loc = glGetUniformLocation(program, "uMVP")
     hidden_loc = glGetUniformLocation(program, "uHiddenLayers")
 
+    probe_program = create_shader_program(PROBE_VERTEX_SHADER, PROBE_FRAGMENT_SHADER)
+    probe_vao = create_probe_vao(probe_program)
+    probe_mvp_loc = glGetUniformLocation(probe_program, "uMVP")
+
     cam_pos = [0.0, 0.0, -10.0]
+    probe_pos = [0.0, 0.0, 0.0]
     yaw, pitch = 0.0, 0.0
     hidden_layers = 0
     clock = pygame.time.Clock()
@@ -191,6 +245,14 @@ def main():
         if keys[K_LCTRL]:
             for i in range(3): cam_pos[i] -= up[i] * speed
 
+        cube_speed = 0.5
+        if keys[K_i]: probe_pos[1] += cube_speed
+        if keys[K_k]: probe_pos[1] -= cube_speed
+        if keys[K_j]: probe_pos[0] -= cube_speed
+        if keys[K_l]: probe_pos[0] += cube_speed
+        if keys[K_u]: probe_pos[2] -= cube_speed
+        if keys[K_o]: probe_pos[2] += cube_speed
+
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         glLoadIdentity()
         glRotatef(pitch, 1, 0, 0)
@@ -202,6 +264,14 @@ def main():
         glUniform1i(hidden_loc, hidden_layers)
         glBindVertexArray(vao)
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, instance_count)
+
+        glUseProgram(probe_program)
+        glPushMatrix()
+        glTranslatef(*probe_pos)
+        glUniformMatrix4fv(probe_mvp_loc, 1, GL_FALSE, get_mvp())
+        glBindVertexArray(probe_vao)
+        glDrawArrays(GL_TRIANGLES, 0, 36)
+        glPopMatrix()
 
         pygame.display.flip()
         clock.tick(60)
