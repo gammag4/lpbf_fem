@@ -16,7 +16,7 @@ uniform sampler3D uHeatTex;
 uniform vec3 uGridSize;
 out float vHeat;
 void main() {
-    vec3 texCoord = (aOffset + 0.5) / uGridSize;
+    vec3 texCoord = (aPos + aOffset + 0.5) / uGridSize;
     vHeat = texture(uHeatTex, texCoord).r;
     if (aOffset.y > float(uShownLayers - 0.1)) {
         gl_Position = vec4(1e10, 1e10, 1e10, 1.0);
@@ -182,11 +182,12 @@ def main():
     glBindTexture(GL_TEXTURE_3D, heat_tex)
     heat_data = np.random.rand(grid_size[0], grid_size[1], grid_size[2]).astype('float32') * (1024.0 - 1.0) + 1.0
     glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, grid_size[0], grid_size[1], grid_size[2], 0, GL_RED, GL_FLOAT, heat_data)
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER)
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER)
+    glTexParameterfv(GL_TEXTURE_3D, GL_TEXTURE_BORDER_COLOR, (0.0, 0.0, 0.0, 0.0))
 
     probe_program = create_shader_program(PROBE_VERTEX_SHADER, PROBE_FRAGMENT_SHADER)
     probe_vao, probe_height = create_probe_vao(probe_program)
