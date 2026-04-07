@@ -29,9 +29,14 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aOffset;
 layout(location = 2) in float aHeat;
 uniform mat4 uMVP;
+uniform int uHiddenLayers;
 out float vHeat;
 void main() {
     vHeat = aHeat;
+    if (aOffset.y > float(uHiddenLayers)) {
+        gl_Position = vec4(1e10, 1e10, 1e10, 1.0);
+        return;
+    }
     gl_Position = uMVP * vec4(aPos + aOffset, 1.0);
 }
 """
@@ -68,16 +73,17 @@ def create_shader_program():
 def generate_voxel_data():
     positions = []
     heats = []
+    n_layers = 20
     for x in range(20):
-        for y in range(20):
+        for y in range(n_layers):
             for z in range(20):
                 positions.extend([x, y, z])
                 heats.append(1.0 + random.random() * 255.0)
-    return np.array(positions, dtype='float32'), np.array(heats, dtype='float32')
+    return np.array(positions, dtype='float32'), np.array(heats, dtype='float32'), n_layers
 
 def create_voxel_vao(program):
     cube = create_cube()
-    positions, heats = generate_voxel_data()
+    positions, heats, n_layers = generate_voxel_data()
     instance_count = len(positions) // 3
 
     vao = glGenVertexArrays(1)
@@ -104,7 +110,7 @@ def create_voxel_vao(program):
     glVertexAttribDivisor(2, 1)
 
     glBindVertexArray(0)
-    return vao, instance_count
+    return vao, instance_count, n_layers
 
 def get_mvp():
     mv = (ctypes.c_float * 16)()
@@ -130,11 +136,13 @@ def main():
     glEnable(GL_DEPTH_TEST)
 
     program = create_shader_program()
-    vao, instance_count = create_voxel_vao(program)
+    vao, instance_count, n_layers = create_voxel_vao(program)
     mvp_loc = glGetUniformLocation(program, "uMVP")
+    hidden_loc = glGetUniformLocation(program, "uHiddenLayers")
 
     cam_pos = [0.0, 0.0, -10.0]
     yaw, pitch = 0.0, 0.0
+    hidden_layers = 0
     clock = pygame.time.Clock()
 
     while True:
@@ -142,6 +150,11 @@ def main():
             if event.type == pygame.QUIT or (event.type == KEYDOWN and event.key == K_ESCAPE):
                 pygame.quit()
                 return
+            if event.type == pygame.KEYDOWN:
+                if event.key == K_UP:
+                    hidden_layers = max(0, hidden_layers - 1)
+                if event.key == K_DOWN:
+                    hidden_layers = min(n_layers - 1, hidden_layers + 1)
 
         mouse_dx, mouse_dy = pygame.mouse.get_rel()
         yaw += mouse_dx * 0.1
@@ -186,6 +199,7 @@ def main():
 
         glUseProgram(program)
         glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, get_mvp())
+        glUniform1i(hidden_loc, hidden_layers)
         glBindVertexArray(vao)
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, instance_count)
 
