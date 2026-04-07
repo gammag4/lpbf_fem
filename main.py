@@ -6,6 +6,7 @@ import numpy as np
 import ctypes
 import math
 
+
 VERTEX_SHADER = """
 #version 330 core
 layout(location = 0) in vec3 aPos;
@@ -54,6 +55,7 @@ void main() {
 }
 """
 
+
 def compile_shader(source, shader_type):
     shader = glCreateShader(shader_type)
     glShaderSource(shader, source)
@@ -61,6 +63,7 @@ def compile_shader(source, shader_type):
     if glGetShaderiv(shader, GL_COMPILE_STATUS) != GL_TRUE:
         raise Exception(f"Shader compile error: {glGetShaderInfoLog(shader)}")
     return shader
+
 
 def create_shader_program(vs_source, fs_source):
     vs = compile_shader(vs_source, GL_VERTEX_SHADER)
@@ -72,6 +75,7 @@ def create_shader_program(vs_source, fs_source):
     if glGetProgramiv(program, GL_LINK_STATUS) != GL_TRUE:
         raise Exception(f"Program link error: {glGetProgramInfoLog(program)}")
     return program
+
 
 def create_cuboid(sx, sy, sz):
     hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
@@ -90,8 +94,10 @@ def create_cuboid(sx, sy, sz):
         -hx,  hy,  hz,  -hx,  hy, -hz,  -hx, -hy, -hz,
     ], dtype='float32')
 
+
 def create_probe_cube(height):
     return create_cuboid(0.5, height, 0.5)
+
 
 def create_probe_vao(program):
     probe_height = 2
@@ -109,8 +115,10 @@ def create_probe_vao(program):
     glBindVertexArray(0)
     return vao, probe_height
 
+
 def create_cube():
     return create_cuboid(1.0, 1.0, 1.0)
+
 
 def generate_voxel_data():
     positions = []
@@ -120,6 +128,7 @@ def generate_voxel_data():
             for z in range(grid_size[2]):
                 positions.extend([x, y, z])
     return np.array(positions, dtype='float32'), grid_size
+
 
 def create_voxel_vao(program):
     cube = create_cube()
@@ -146,6 +155,7 @@ def create_voxel_vao(program):
     glBindVertexArray(0)
     return vao, instance_count, n_layers, grid_size
 
+
 def get_mvp():
     mv = (ctypes.c_float * 16)()
     glGetFloatv(GL_MODELVIEW_MATRIX, mv)
@@ -155,6 +165,7 @@ def get_mvp():
     proj_mat = np.array(proj, dtype='float32').reshape(4, 4, order='F')
     mvp = np.dot(proj_mat, mv_mat)
     return mvp.flatten(order='F').ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
 
 def main():
     pygame.init()
@@ -257,8 +268,12 @@ def main():
         # Update FEM stuff
 
         probe_origin = [*probe_pos]
-        probe_origin[1] -= probe_height / 2 + 0.001 # just in case the probe is right in the face of a voxel
-        # TODO
+        probe_origin[1] -= probe_height / 2 + 0.001
+
+        #TODO
+        heat_data = np.random.rand(grid_size[0], grid_size[1], grid_size[2]).astype('float32') * (1024.0 - 1.0) + 1.0
+        glBindTexture(GL_TEXTURE_3D, heat_tex)
+        glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, grid_size[0], grid_size[1], grid_size[2], GL_RED, GL_FLOAT, heat_data)
 
         # Draw
 
@@ -286,6 +301,7 @@ def main():
 
         pygame.display.flip()
         clock.tick(60)
+
 
 if __name__ == "__main__":
     main()
