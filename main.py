@@ -1,10 +1,12 @@
+import ctypes
+import math
 import pygame
 from pygame.locals import *
 from OpenGL.GL import *
 from OpenGL.GLU import *
 import numpy as np
-import ctypes
-import math
+import torch
+from fem import setup_fem_solver
 
 
 VERTEX_SHADER = """
@@ -120,19 +122,18 @@ def create_cube():
     return create_cuboid(1.0, 1.0, 1.0)
 
 
-def generate_voxel_data():
+def generate_voxel_data(grid_size):
     positions = []
-    grid_size = (20, 20, 20)
     for x in range(grid_size[0]):
         for y in range(grid_size[1]):
             for z in range(grid_size[2]):
                 positions.extend([x, y, z])
-    return np.array(positions, dtype='float32'), grid_size
+    return np.array(positions, dtype='float32')
 
 
-def create_voxel_vao(program):
+def create_voxel_vao(program, grid_size):
     cube = create_cube()
-    positions, grid_size = generate_voxel_data()
+    positions = generate_voxel_data(grid_size)
     instance_count = len(positions) // 3
     n_layers = grid_size[1]
 
@@ -153,7 +154,7 @@ def create_voxel_vao(program):
     glVertexAttribDivisor(1, 1)
 
     glBindVertexArray(0)
-    return vao, instance_count, n_layers, grid_size
+    return vao, instance_count, n_layers
 
 
 def get_mvp():
@@ -182,17 +183,27 @@ def main():
     glEnable(GL_BLEND)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
+    grid_size = (3, 3, 3)
+
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
-    vao, instance_count, n_layers, grid_size = create_voxel_vao(program)
+    vao, instance_count, n_layers = create_voxel_vao(program, grid_size)
     mvp_loc = glGetUniformLocation(program, "uMVP")
     shown_layers_loc = glGetUniformLocation(program, "uShownLayers")
     heat_tex_loc = glGetUniformLocation(program, "uHeatTex")
     grid_size_loc = glGetUniformLocation(program, "uGridSize")
 
+    # Init FEM stuff
+
+    device = torch.device("cuda")
+    u_ext = 300.0
+    u_start = 300.0
+    heat_data = torch.full(tuple([i + 0 for i in grid_size]), u_start, device=device) # room temp in K
+    # heat_data = torch.rand(grid_size, device=device) * (1024.0 - 1.0) + 1.0
+    c, update_fem = setup_fem_solver(grid_size, 2, heat_data, (1, 1, 1), u_ext)
+
     heat_tex = glGenTextures(1)
     glBindTexture(GL_TEXTURE_3D, heat_tex)
-    heat_data = np.random.rand(grid_size[0], grid_size[1], grid_size[2]).astype('float32') * (1024.0 - 1.0) + 1.0
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, grid_size[0], grid_size[1], grid_size[2], 0, GL_RED, GL_FLOAT, heat_data)
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, grid_size[0], grid_size[1], grid_size[2], 0, GL_RED, GL_FLOAT, heat_data.detach().cpu().numpy())
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER)
@@ -207,11 +218,14 @@ def main():
 
     cam_pos = [0.0, 0.0, -10.0]
     probe_pos = [0.0, 0.0, 0.0]
+    laser_on = False
     yaw, pitch = 0.0, 0.0
     hidden_layers = 0
     clock = pygame.time.Clock()
 
     while True:
+        delta_t = clock.tick(60) / 1000 # converts ms to s
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (event.type == KEYDOWN and event.key == K_ESCAPE):
                 pygame.quit()
@@ -221,6 +235,8 @@ def main():
                     hidden_layers = max(0, hidden_layers - 1)
                 if event.key == K_DOWN:
                     hidden_layers = min(n_layers - 1, hidden_layers + 1)
+                if event.key == K_SEMICOLON:
+                    laser_on = not laser_on
 
         mouse_dx, mouse_dy = pygame.mouse.get_rel()
         yaw += mouse_dx * 0.1
@@ -267,13 +283,14 @@ def main():
 
         # Update FEM stuff
 
-        probe_origin = [*probe_pos]
-        probe_origin[1] -= probe_height / 2 + 0.001
+        laser_pos = torch.tensor(probe_pos)
+        laser_pos[1] -= probe_height / 2 + 0.01
 
         #TODO
-        heat_data = np.random.rand(grid_size[0], grid_size[1], grid_size[2]).astype('float32') * (1024.0 - 1.0) + 1.0
+        heat_data, c = update_fem(laser_pos, laser_on, c, delta_t)
+        # heat_data = torch.rand(grid_size, device=device) * (1024.0 - 1.0) + 1.0
         glBindTexture(GL_TEXTURE_3D, heat_tex)
-        glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, grid_size[0], grid_size[1], grid_size[2], GL_RED, GL_FLOAT, heat_data)
+        glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, grid_size[0], grid_size[1], grid_size[2], GL_RED, GL_FLOAT, heat_data.detach().clamp(min=0).cpu().numpy())
 
         # Draw
 
@@ -300,7 +317,6 @@ def main():
         glDrawArrays(GL_TRIANGLES, 0, 36)
 
         pygame.display.flip()
-        clock.tick(60)
 
 
 if __name__ == "__main__":
