@@ -196,7 +196,7 @@ def main():
     # Init FEM stuff
 
     device = torch.device("cuda:0")
-    u_ext = 0.0
+    u_ext = 300.0
     u_start = 300.0
     heat_data = torch.full(grid_size, u_start, device=device) # room temp in K
     c, update_fem = setup_fem_solver(2, heat_data, (1, 1, 1), u_ext)

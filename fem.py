@@ -1,9 +1,8 @@
 import sys
-import torch
-import torchquad as tq
 from loguru import logger
 import einx
 import torch
+import torchquad as tq
 import cupy as cp
 from cupyx.scipy.sparse.linalg import cg
 import torch.utils.dlpack as dlpack
@@ -146,7 +145,7 @@ def b_spline_all(n, l, nb, x):
     k = nb + n # number of splines degree 0 to evaluate to compute nb splines degree n
     x = x.unsqueeze(0)
     i = torch.arange(k, device=x.device).reshape(-1, *([1] * ndim))
-    b = ((i * l < x) & (x < i * (l + 1))).float()
+    b = ((i * l <= x) & (x < (i + 1) * l)).float()
     for k in range(1, n + 1):
         i = i[:-1]
         b = (1 / (k * l)) * ((x - i * l) * b[:-1] + ((i + k + 1) * l - x) * b[1:])
@@ -299,6 +298,8 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     od = tuple([((sdeg + 1) / 2) * l for l in (lp)])
     odt = torch.tensor(od, device=device)
 
+    tests()
+
     # x: tensor shape (...n, 3), c: tensor shape np
     compute_b_spline_all = lambda x: b_spline_3d_all(sdeg, lp, np, x + odt)
     compute_grad_b_spline_all = lambda x: grad_b_spline_3d_all(sdeg, lp, np, x + odt)
@@ -368,10 +369,9 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     r_l = 0.00004
     v_l = 0.8
     alpha_l = 40000
-    idk = 0.00001 # TODO
 
     # TODO we assume v = 0 for now (time-independent)
-    Q = lambda x, y, z: idk * 2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2) * ((-2 / (r_l ** 2)) * (x + z).square() - alpha_l * y).exp()
+    Q = lambda x, y, z: 2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2) * ((-2 / (r_l ** 2)) * (x + z).square() - alpha_l * y).exp()
 
     # TODO add delta_t
     def compute_f(laser_pos, laser_on):
