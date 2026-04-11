@@ -16,15 +16,15 @@ logger.remove()
 logger.add(sys.stderr, level="WARNING") 
 
 
-def print_b_spline():
-    xc0 = (torch.stack(torch.meshgrid(*[torch.arange(j) for j in (20, 20, 20)], indexing='ij'), dim=-1) - 0) *0.3 - 1
-    tensor = compute_b_spline(xc0, c)
+def print_b_spline(x0):
+    x = (torch.stack(torch.meshgrid(*[torch.arange(j) for j in (20, 20, 20)], indexing='ij'), dim=-1) - 0) *0.3 - 1
+    tensor = compute_b_spline(x, c)
     
     # Assuming 'tensor' is your (n, 4) array
     # Columns: 0=x, 1=y, 2=z, 3=f(x,y,z)
-    x = xc0[..., 0].detach().cpu().numpy().flatten()
-    y = xc0[..., 1].detach().cpu().numpy().flatten()
-    z = xc0[..., 2].detach().cpu().numpy().flatten()
+    x = x[..., 0].detach().cpu().numpy().flatten()
+    y = x[..., 1].detach().cpu().numpy().flatten()
+    z = x[..., 2].detach().cpu().numpy().flatten()
     f = tensor.detach().cpu().numpy().flatten()
     import matplotlib.pyplot as plt
     import matplotlib.cm as cm
@@ -141,12 +141,52 @@ def grad_b_spline_3d(n, l, i, x):
     return torch.stack([x1, y1, z1], dim=-1)
 
 
-def b_spline_3d_offset(n, l, do, i, x):
-    return b_spline_3d(n, l, i, [x[..., j] + o for j, o in zip(range(3), do)])
+def b_spline_all(n, l, nb, x):
+    ndim = len(x.shape)
+    k = nb + n # number of splines degree 0 to evaluate to compute nb splines degree n
+    x = x.unsqueeze(0)
+    i = torch.arange(k, device=x.device).reshape(-1, *([1] * ndim))
+    b = ((i * l < x) & (x < i * (l + 1))).float()
+    for k in range(1, n + 1):
+        i = i[:-1]
+        b = (1 / (k * l)) * ((x - i * l) * b[:-1] + ((i + k + 1) * l - x) * b[1:])
+
+    return b
 
 
-def grad_b_spline_3d_offset(n, l, do, i, x):
-    return grad_b_spline_3d(n, l, i, [x[..., j] + o for j, o in zip(range(3), do)])
+# n is spline degree
+# l = (lx, ly, lz) is interval between splines
+# nb = (nbx, nby, nbz) is number of splines
+# x is tensor shape (...n, 3) with n points
+# returns shape (*nb, *x.shape)
+def b_spline_3d_all(n, l, nb, x):
+    orig_shape = x.shape[:-1]
+    if type(x) is torch.Tensor:
+        x = (x[..., 0], x[..., 1], x[..., 2])
+
+    bx, by, bz = [b_spline_all(n, l2, n2, x2).reshape(n2, -1) for n2, l2, x2 in zip(nb, l, x)]
+    
+    return einx.dot('a n, b n, c n -> a b c n', bx, by, bz).reshape((*nb, *orig_shape))
+
+
+# n is spline degree
+# l = (lx, ly, lz) is interval between splines
+# nb = (nbx, nby, nbz) is number of splines
+# x is tensor shape (...n, 3) with n points
+# returns shape (*nb, *x.shape, 3)
+def grad_b_spline_3d_all(n, l, nb, x):
+    orig_shape = x.shape[:-1]
+    if type(x) is torch.Tensor:
+        x = (x[..., 0], x[..., 1], x[..., 2])
+    
+    bx, by, bz = [b_spline_all(n, l2, n2, x2).reshape(n2, -1) for n2, l2, x2 in zip(nb, l, x)]
+    dx, dy, dz = [(1 / l2) * (b_spline_all(n - 1, l2, n2, x2) - b_spline_all(n - 1, l2, n2 + 1, x2)[1:]).reshape(n2, -1) for n2, l2, x2 in zip(nb, l, x)]
+    
+    x1 = einx.dot('a n, b n, c n -> a b c n', dx, by, bz).reshape((*nb, *orig_shape))
+    y1 = einx.dot('a n, b n, c n -> a b c n', bx, dy, bz).reshape((*nb, *orig_shape))
+    z1 = einx.dot('a n, b n, c n -> a b c n', bx, by, dz).reshape((*nb, *orig_shape))
+    
+    return torch.stack([x1, y1, z1], dim=-1)
 
 
 # surface: tensor (...n (triangles), 3 (points), 3 (coords)), func(p: tensor (...n (points), 3 (coords))): tensor: (...n,)
@@ -159,8 +199,11 @@ def integrate_over_surface(surface, func, N=1000):
         s, t = st[..., 0], st[..., 1]
         p = a + (s * (1 - t))[..., None, None] * u + (s * t)[..., None, None] * v
         J = s[..., None] * J_const
-        res = func(p) * J
-        return res.sum(dim=-1)
+        p_shape = p.shape[:-1]
+        f = func(p.reshape(-1, 3))
+        # print(f.shape, p_shape, J.shape) #TODO
+        res = f.reshape(*f.shape[:-1], *p_shape) * J
+        return res.sum(dim=-1).movedim(-1, 0)
     
     simpson = tq.Simpson()
     res = simpson.integrate(
@@ -176,8 +219,8 @@ def integrate_over_surface(surface, func, N=1000):
 # func(p: tensor (...n (points), 3 (coords))): tensor: (...n,)
 def integrate_over_volume(func, N=1000, integration_domain=[[0, 1], [0, 1], [0, 1]]):
     def volume_integrand(xyz):
-        return func(xyz)
-    
+        return func(xyz).movedim(-1, 0)
+
     simpson = tq.Simpson()
     res = simpson.integrate(
         volume_integrand,
@@ -240,62 +283,42 @@ def create_rect_cuboid_surface(nx, ny, nz, device):
     return torch.concat([x1, x2, y1, y2, z1, z2], dim=-3)
 
 
-def setup_fem_solver(n_splines, spline_degree, starting_data_points, data_points_interval, u_ext):
+def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, u_ext):
     # num splines: k
     # degree: n
-    # data points interval: dl
+    # data points interval: lp
     # data points: k2
     # knots: k + n + 1
     # data points distribution: k2 + 2 (start offset is floor(n+1) end offset is ceil(n+1) and they stay in the middle)
-    # spline interval: l = dl * (k2 + 1) / (k + n)
-    # data points offset: o = dl
+    # spline interval: l = lp * (k2 + 1) / (k + n)
+    # data points offset: o = lp
     device = starting_data_points.device
-    nsx, nsy, nsz = n_splines
-    ndx, ndy, ndz = starting_data_points.shape
-    dlx, dly, dlz = data_points_interval
-    slx, sly, slz = [dl * (k2 + 1) / (k + spline_degree) for dl, k, k2 in zip((dlx, dly, dlz), (nsx, nsy, nsz), (ndx, ndy, ndz))]
-    nd = (ndx, ndy, ndz)
-    sl = (slx, sly, slz) # spline l
-    dl = (dlx, dly, dlz) # data l
-    do = dl # data offset
+    sdeg = spline_degree
+    np = starting_data_points.shape # number of points # TODO check spline fucntions bc this is torch.size not torch.tensor
+    lp = data_points_interval # interval between points
+    od = tuple([((sdeg + 1) / 2) * l for l in (lp)])
+    odt = torch.tensor(od, device=device)
 
-    # x: tensor shape (...n, 3), c: tensor shape (ndx, ndy, ndz)
-    def compute_b_spline_helper(x, c, f):
-        res = torch.zeros(x.shape[:-1])
-        x = x + torch.tensor(do)
-        #x = [x[..., j] + o for j, o in zip(range(3), do)] #TODO remove
+    # x: tensor shape (...n, 3), c: tensor shape np
+    compute_b_spline_all = lambda x: b_spline_3d_all(sdeg, lp, np, x + odt)
+    compute_grad_b_spline_all = lambda x: grad_b_spline_3d_all(sdeg, lp, np, x + odt)
 
-        for i in range(0, nsx):
-            for j in range(0, nsy):
-                for k in range(0, nsz):
-                    bsp = f(spline_degree, sl, (i, j, k), x)
-                    res += bsp * c[i, j, k]
-        
-        return res
+    x0 = torch.stack(torch.meshgrid(*[torch.arange(j, device=device) for j in np], indexing='ij'), dim=-1)
+    bsp0 = compute_b_spline_all(x0)
+    compute_heat = lambda c: einx.dot('a b c, a b c i j k -> i j k', c, bsp0)
 
-    compute_b_spline = lambda x, c: compute_b_spline_helper(x, c, b_spline_3d)
-    compute_grad_b_spline = lambda x, c: compute_b_spline_helper(x, c, grad_b_spline_3d)
+    print('computing initial indices...')
 
-    def compute_heat(c):
-        # heat = torch.zeros(starting_data_points.shape)
-        # for a in range(0, ndx):
-        #     for b in range(0, ndy):
-        #         for c in range(0, ndz):
-        #             compute_b_spline(xc0, c)
-        #             Q = lambda x: (-0.5 * (x - laser_pos).pow(2).sum(dim=-1)).exp() / torch.tensor(2 * torch.pi).pow(3 / 2)
-        #             f_b = lambda x: b_spline_3d_offset(spline_degree, sl, do, (a, b, c), x) * Q(x)
-        #             heat[a, b, c] = integrate_over_boundary_box(f_b, device, N_int, integration_domain)
-        return compute_b_spline(xc0, c)
+    c0 = torch.zeros(np, device=device)
+    (c0, *err) = solve_nonlinear2(compute_heat, starting_data_points, c0, iterations=30)
+    heat0 = compute_heat(c0)
 
-    xc0 = torch.stack(torch.meshgrid(*[torch.arange(j, device=device) for j in starting_data_points.shape], indexing='ij'), dim=-1)
-    c0 = torch.zeros((nsx, nsy, nsz), device=device)
-    (c0, *err) = solve_nonlinear2(compute_heat, starting_data_points, c0, iterations=100)
-    heat0 = compute_heat(c0).clamp(min=0)
-    print('start temp mean min max: ', heat0.mean(), heat0.min(), heat0.max()) #TODO
+    print('initial indices computed')
+    print('start temp mean min max: ', heat0.mean().item(), heat0.min().item(), heat0.max().item())
 
-    M2 = torch.zeros((ndx, ndy, ndz, nsx, nsy, nsz), device=device)
-    B2 = torch.zeros((ndx, ndy, ndz, nsx, nsy, nsz), device=device)
-    b2 = torch.zeros((ndx, ndy, ndz), device=device)
+    M2 = torch.zeros((*np, *np), device=device)
+    B2 = torch.zeros((*np, *np), device=device)
+    b2 = torch.zeros(np, device=device)
 
     # heat diffusion properties
     rho = 0.5 * 8000
@@ -304,37 +327,25 @@ def setup_fem_solver(n_splines, spline_degree, starting_data_points, data_points
     h = 15
 
     N_int = 1000
-    integration_domain = [[l, l * (n - 1)] for l, n in zip(dl, nd)] # TODO is this right?
+    N_int2 = 1000
+    integration_domain = [[o, (o + l * (nb - 1))] for o, l, nb in zip(od, lp, np)]
 
-    print('creating matrices')
+    print('creating matrices...')
 
-    for a in range(0, ndx):
-        for b in range(0, ndy):
-            for c in range(0, ndz):
-                print(a, b, c)
-                for i in range(0, nsx):
-                    for j in range(0, nsy):
-                        for k in range(0, nsz):
-                            f_MB = lambda x: b_spline_3d_offset(spline_degree, sl, do, (i, j, k), x) * b_spline_3d_offset(spline_degree, sl, do, (a, b, c), x)
-                            f_K = lambda x: (grad_b_spline_3d_offset(spline_degree, sl, do, (i, j, k), x) * grad_b_spline_3d_offset(spline_degree, sl, do, (a, b, c), x)).sum(dim=-1)
-                            Mabcijk = integrate_over_volume(f_MB, N_int, integration_domain)
-                            Kabcijk = integrate_over_volume(f_K, N_int, integration_domain)
-                            Babcijk = integrate_over_boundary_box(f_MB, device, N_int, integration_domain)
+    f_MB = lambda x: (lambda res: einx.dot('a b c n, i j k n -> a b c i j k n', res, res))(compute_b_spline_all(x))
+    f_K = lambda x: (lambda res: einx.dot('a b c n n2, i j k n n2 -> a b c i j k n n2', res, res).sum(dim=-1))(compute_grad_b_spline_all(x))
 
-                            M2[a, b, c, i, j, k] = rho * c_p * Mabcijk
-                            B2[a, b, c, i, j, k] = kappa * Kabcijk + h * Babcijk
-    
-    for a in range(0, ndx):
-        for b in range(0, ndy):
-            for c in range(0, ndz):
-                f_b = lambda x: b_spline_3d_offset(spline_degree, sl, do, (a, b, c), x)
-                b2[a, b, c] = h * u_ext * integrate_over_boundary_box(f_b, device, N_int, integration_domain)
+    M2 = rho * c_p * integrate_over_volume(f_MB, N_int2, integration_domain)
+    B2 = kappa * integrate_over_volume(f_K, N_int2, integration_domain) + h * integrate_over_boundary_box(f_MB, device, N_int2, integration_domain)
+
+    f_b = lambda x: compute_b_spline_all(x)
+    b2 = h * u_ext * integrate_over_boundary_box(f_b, device, N_int2, integration_domain)
 
     print('matrices created')
 
     def compute_next(f, c_last, delta_t):
-        M2_view = M2.view(ndx * ndy * ndz, nsx * nsy * nsz)
-        B2_view = B2.view(ndx * ndy * ndz, nsx * nsy * nsz)
+        M2_view = M2.view(np.numel(), np.numel())
+        B2_view = B2.view(np.numel(), np.numel())
         b2_view = b2.view(-1)
         c_last_view = c_last.view(-1)
         f_view = f.view(-1)
@@ -357,23 +368,19 @@ def setup_fem_solver(n_splines, spline_degree, starting_data_points, data_points
     r_l = 0.00004
     v_l = 0.8
     alpha_l = 40000
-    idk = 0.0001 # TODO
-    
+    idk = 0.00001 # TODO
+
     # TODO we assume v = 0 for now (time-independent)
     Q = lambda x, y, z: idk * 2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2) * ((-2 / (r_l ** 2)) * (x + z).square() - alpha_l * y).exp()
-    
+
     # TODO add delta_t
     def compute_f(laser_pos, laser_on):
-        f = torch.zeros((ndx, ndy, ndz), device=device)
         if not laser_on:
-            return f
+            return torch.zeros(np, device=device)
 
-        o = torch.tensor([laser_pos[0] + do[0], integration_domain[1][1], laser_pos[2] + do[2]])
-        for a in range(0, ndx):
-            for b in range(0, ndy):
-                for c in range(0, ndz):
-                    f_b = lambda x: b_spline_3d_offset(spline_degree, sl, do, (a, b, c), x) * Q(x[..., 0] - o[0], o[1] - x[..., 1], x[..., 2] - o[2])
-                    f[a, b, c] = integrate_over_boundary_box(f_b, device, N_int, integration_domain)
+        o = torch.tensor([laser_pos[0] + od[0], integration_domain[1][1], laser_pos[2] + od[2]], device=device)
+        f_b = lambda x: compute_b_spline_all(x) * Q(x[..., 0] - o[0], o[1] - x[..., 1], x[..., 2] - o[2])
+        f = integrate_over_boundary_box(f_b, device, N_int, integration_domain)
         
         return f
 
@@ -383,7 +390,6 @@ def setup_fem_solver(n_splines, spline_degree, starting_data_points, data_points
         f = compute_f(laser_pos, laser_on)
         c = compute_next(f, c_last, delta_t)
         heat = compute_heat(c)
-        print('temp mean min max: ', heat.mean(), heat.min(), heat.max()) #TODO
         return heat, c
 
     return c0, update_fem

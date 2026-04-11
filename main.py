@@ -34,7 +34,8 @@ FRAGMENT_SHADER = """
 in float vHeat;
 out vec4 FragColor;
 void main() {
-    float red = min(1.0, 0.1 * log2(vHeat));
+    float red = min(1.0, (1.0 / 11.0) * log2(vHeat + 1.0));
+    //float red = max(0.0, min(1.0, vHeat / 2048));
     FragColor = vec4(red, 0.0, 0.0, 1.0);
 }
 """
@@ -183,7 +184,7 @@ def main():
     glEnable(GL_BLEND)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-    grid_size = (3, 3, 3)
+    grid_size = (6, 4, 6)
 
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
     vao, instance_count, n_layers = create_voxel_vao(program, grid_size)
@@ -194,16 +195,16 @@ def main():
 
     # Init FEM stuff
 
-    device = torch.device("cuda")
-    u_ext = 300.0
+    device = torch.device("cuda:0")
+    u_ext = 0.0
     u_start = 300.0
-    heat_data = torch.full(tuple([i + 0 for i in grid_size]), u_start, device=device) # room temp in K
-    # heat_data = torch.rand(grid_size, device=device) * (1024.0 - 1.0) + 1.0
-    c, update_fem = setup_fem_solver(grid_size, 2, heat_data, (1, 1, 1), u_ext)
+    heat_data = torch.full(grid_size, u_start, device=device) # room temp in K
+    c, update_fem = setup_fem_solver(2, heat_data, (1, 1, 1), u_ext)
 
     heat_tex = glGenTextures(1)
     glBindTexture(GL_TEXTURE_3D, heat_tex)
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, grid_size[0], grid_size[1], grid_size[2], 0, GL_RED, GL_FLOAT, heat_data.detach().cpu().numpy())
+    heat_arr = np.ascontiguousarray(heat_data.detach().cpu().numpy().astype(np.float32))
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, grid_size[0], grid_size[1], grid_size[2], 0, GL_RED, GL_FLOAT, heat_arr)
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER)
@@ -274,23 +275,25 @@ def main():
             for i in range(3): cam_pos[i] -= up[i] * speed
 
         cube_speed = 0.5
-        if keys[K_i]: probe_pos[1] += cube_speed
-        if keys[K_k]: probe_pos[1] -= cube_speed
+        if keys[K_i]: probe_pos[2] += cube_speed
+        if keys[K_k]: probe_pos[2] -= cube_speed
         if keys[K_j]: probe_pos[0] -= cube_speed
         if keys[K_l]: probe_pos[0] += cube_speed
-        if keys[K_u]: probe_pos[2] -= cube_speed
-        if keys[K_o]: probe_pos[2] += cube_speed
+        if keys[K_u]: probe_pos[1] -= cube_speed
+        if keys[K_o]: probe_pos[1] += cube_speed
 
         # Update FEM stuff
 
         laser_pos = torch.tensor(probe_pos)
         laser_pos[1] -= probe_height / 2 + 0.01
 
-        #TODO
         heat_data, c = update_fem(laser_pos, laser_on, c, delta_t)
-        # heat_data = torch.rand(grid_size, device=device) * (1024.0 - 1.0) + 1.0
+        heat_arr = np.ascontiguousarray(heat_data.detach().cpu().numpy().astype(np.float32))
+        print('temp mean min max: ', heat_arr.mean(), heat_arr.min(), heat_arr.max())
+        print('temp start middle end: ', heat_arr[0, 0, 0], heat_arr[grid_size[0] // 2, grid_size[1] // 2, grid_size[2] // 2], heat_arr[-1, -1, -1])
+
         glBindTexture(GL_TEXTURE_3D, heat_tex)
-        glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, grid_size[0], grid_size[1], grid_size[2], GL_RED, GL_FLOAT, heat_data.detach().clamp(min=0).cpu().numpy())
+        glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, grid_size[0], grid_size[1], grid_size[2], GL_RED, GL_FLOAT, heat_arr)
 
         # Draw
 
