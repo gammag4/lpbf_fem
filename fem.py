@@ -379,11 +379,8 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
         if not laser_on:
             return torch.zeros(np, device=device)
 
-        # TODO fix offset is wrong (laser is nonzero starting at x z -3 and becomes zero at x z integration_domain[:, 1])
-        o = [laser_pos[0] + od[0], integration_domain[1][1], laser_pos[2] + od[2]]
+        o = [laser_pos[0], integration_domain[1][1] - od[1], laser_pos[2]]
         int_range = [[o[0] - 3 * r_l, o[0] + 3 * r_l], [o[1] - 5 / alpha_l, o[1]], [o[2] - 3 * r_l, o[2] + 3 * r_l]]
-        print(laser_pos, int_range)
-        o = torch.tensor(o, device=device)
         f_b = lambda x: compute_b_spline_all(x) * Q(x[..., 0] - o[0], o[1] - x[..., 1], x[..., 2] - o[2])
         f = integrate_over_volume(f_b, N_int, int_range)
         
