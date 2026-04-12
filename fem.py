@@ -204,7 +204,6 @@ def integrate_over_surface(surface, func, N=1000):
         J = s[..., None] * J_const
         p_shape = p.shape[:-1]
         f = func(p.reshape(-1, 3))
-        # print(f.shape, p_shape, J.shape) #TODO
         res = f.reshape(*f.shape[:-1], *p_shape) * J
         return res.sum(dim=-1).movedim(-1, 0)
     
@@ -297,12 +296,10 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     # data points offset: o = lp
     device = starting_data_points.device
     sdeg = spline_degree
-    np = starting_data_points.shape # number of points # TODO check spline fucntions bc this is torch.size not torch.tensor
+    np = starting_data_points.shape # number of points
     lp = data_points_interval # interval between points
     od = tuple([((sdeg + 1) / 2) * l for l in (lp)])
     odt = torch.tensor(od, device=device)
-
-    tests()
 
     # x: tensor shape (...n, 3), c: tensor shape np
     compute_b_spline_all = lambda x: b_spline_3d_all(sdeg, lp, np, x + odt)
