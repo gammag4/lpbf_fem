@@ -366,28 +366,30 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     
     # laser properties
     A_l = 0.35
-    P_l = 200
+    P_l = 200.0
     r_l = 0.00004
     v_l = 0.8
-    alpha_l = 40000
+    alpha_l = 1500.0
 
     # TODO we assume v = 0 for now (time-independent)
-    Q = lambda x, y, z: 2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2) * ((-2 / (r_l ** 2)) * (x + z).square() - alpha_l * y).exp()
+    Q = lambda x, y, z: (2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2)) * ((-2 / (r_l ** 2)) * (x.square() + z.square()) - alpha_l * y).exp()
 
     # TODO add delta_t
     def compute_f(laser_pos, laser_on):
         if not laser_on:
             return torch.zeros(np, device=device)
 
-        o = torch.tensor([laser_pos[0] + od[0], integration_domain[1][1], laser_pos[2] + od[2]], device=device)
+        # TODO fix offset is wrong (laser is nonzero starting at x z -3 and becomes zero at x z integration_domain[:, 1])
+        o = [laser_pos[0] + od[0], integration_domain[1][1], laser_pos[2] + od[2]]
+        int_range = [[o[0] - 3 * r_l, o[0] + 3 * r_l], [o[1] - 5 / alpha_l, o[1]], [o[2] - 3 * r_l, o[2] + 3 * r_l]]
+        print(laser_pos, int_range)
+        o = torch.tensor(o, device=device)
         f_b = lambda x: compute_b_spline_all(x) * Q(x[..., 0] - o[0], o[1] - x[..., 1], x[..., 2] - o[2])
-        f = integrate_over_boundary_box(f_b, device, N_int, integration_domain)
+        f = integrate_over_volume(f_b, N_int, int_range)
         
         return f
 
     def update_fem(laser_pos, laser_on, c_last, delta_t):
-        laser_pos = torch.tensor(laser_pos)
-
         f = compute_f(laser_pos, laser_on)
         c = compute_next(f, c_last, delta_t)
         heat = compute_heat(c)
