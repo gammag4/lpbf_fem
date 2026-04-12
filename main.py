@@ -11,13 +11,17 @@ from fem import setup_fem_solver
 
 VERTEX_SHADER = """
 #version 330 core
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aOffset;
+
 uniform mat4 uMVP;
 uniform int uShownLayers;
 uniform sampler3D uHeatTex;
 uniform vec3 uGridSize;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aOffset;
+
 out float vHeat;
+
 void main() {
     vec3 texCoord = (aPos + aOffset + 0.5) / uGridSize;
     vHeat = texture(uHeatTex, texCoord).r;
@@ -31,8 +35,11 @@ void main() {
 
 FRAGMENT_SHADER = """
 #version 330 core
+
 in float vHeat;
+
 out vec4 FragColor;
+
 void main() {
     float red = min(1.0, (1.0 / 11.0) * log2(vHeat + 1.0));
     //float red = max(0.0, min(1.0, vHeat / 2048));
@@ -40,21 +47,31 @@ void main() {
 }
 """
 
-PROBE_VERTEX_SHADER = """
+LASER_VERTEX_SHADER = """
 #version 330 core
-layout(location = 0) in vec3 aPos;
+
 uniform mat4 uMVP;
-uniform vec3 uProbePos;
+uniform vec3 uLaserPos;
+
+layout(location = 0) in vec3 aPos;
+
 void main() {
-    gl_Position = uMVP * vec4(aPos + uProbePos, 1.0);
+    gl_Position = uMVP * vec4(aPos + uLaserPos, 1.0);
 }
 """
 
-PROBE_FRAGMENT_SHADER = """
+LASER_FRAGMENT_SHADER = """
 #version 330 core
+
+uniform bool uLaserOn;
+
 out vec4 FragColor;
+
 void main() {
-    FragColor = vec4(1.0, 0.0, 1.0, 1.0);
+    float laserOn = float(uLaserOn);
+    vec4 laserOnColor = vec4(1.0, 0.8, 0.8, 1.0);
+    vec4 laserOffColor = vec4(0.0, 0.0, 0.0, 1.0);
+    FragColor = laserOn * laserOnColor + (1 - laserOn) * laserOffColor;
 }
 """
 
@@ -98,13 +115,14 @@ def create_cuboid(sx, sy, sz):
     ], dtype='float32')
 
 
-def create_probe_cube(height):
-    return create_cuboid(0.5, height, 0.5)
+def create_laser_cube(height, length):
+    return create_cuboid(length, height, length)
 
 
-def create_probe_vao(program):
-    probe_height = 2
-    cube = create_probe_cube(probe_height)
+def create_laser_vao(program):
+    height = 2
+    length = 0.5
+    cube = create_laser_cube(height, length)
 
     vao = glGenVertexArrays(1)
     glBindVertexArray(vao)
@@ -116,7 +134,7 @@ def create_probe_vao(program):
     glEnableVertexAttribArray(0)
 
     glBindVertexArray(0)
-    return vao, probe_height
+    return vao, height, length
 
 
 def create_cube():
@@ -212,13 +230,14 @@ def main():
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER)
     glTexParameterfv(GL_TEXTURE_3D, GL_TEXTURE_BORDER_COLOR, (0.0, 0.0, 0.0, 0.0))
 
-    probe_program = create_shader_program(PROBE_VERTEX_SHADER, PROBE_FRAGMENT_SHADER)
-    probe_vao, probe_height = create_probe_vao(probe_program)
-    probe_mvp_loc = glGetUniformLocation(probe_program, "uMVP")
-    probe_pos_loc = glGetUniformLocation(probe_program, "uProbePos")
+    laser_program = create_shader_program(LASER_VERTEX_SHADER, LASER_FRAGMENT_SHADER)
+    laser_vao, laser_height, laser_side_length = create_laser_vao(laser_program)
+    laser_mvp_loc = glGetUniformLocation(laser_program, "uMVP")
+    laser_pos_loc = glGetUniformLocation(laser_program, "uLaserPos")
+    laser_on_loc = glGetUniformLocation(laser_program, "uLaserOn")
 
     cam_pos = [0.0, 0.0, -10.0]
-    probe_pos = [0.0, 0.0, 0.0]
+    laser_pos = [0.0, 0.0, 0.0]
     laser_on = False
     yaw, pitch = 0.0, 0.0
     hidden_layers = 0
@@ -238,6 +257,7 @@ def main():
                     hidden_layers = min(n_layers - 1, hidden_layers + 1)
                 if event.key == K_SEMICOLON:
                     laser_on = not laser_on
+                    print(f'laser {'on' if laser_on else 'off'}')
 
         mouse_dx, mouse_dy = pygame.mouse.get_rel()
         yaw += mouse_dx * 0.1
@@ -275,17 +295,14 @@ def main():
             for i in range(3): cam_pos[i] -= up[i] * speed
 
         cube_speed = 0.5
-        if keys[K_i]: probe_pos[2] += cube_speed
-        if keys[K_k]: probe_pos[2] -= cube_speed
-        if keys[K_j]: probe_pos[0] -= cube_speed
-        if keys[K_l]: probe_pos[0] += cube_speed
-        if keys[K_u]: probe_pos[1] -= cube_speed
-        if keys[K_o]: probe_pos[1] += cube_speed
+        if keys[K_i]: laser_pos[2] += cube_speed
+        if keys[K_k]: laser_pos[2] -= cube_speed
+        if keys[K_j]: laser_pos[0] -= cube_speed
+        if keys[K_l]: laser_pos[0] += cube_speed
+        if keys[K_u]: laser_pos[1] -= cube_speed
+        if keys[K_o]: laser_pos[1] += cube_speed
 
         # Update FEM stuff
-
-        laser_pos = torch.tensor(probe_pos)
-        laser_pos[1] -= probe_height / 2 + 0.01
 
         heat_data, c = update_fem(laser_pos, laser_on, c, delta_t)
         heat_arr = np.ascontiguousarray(heat_data.detach().cpu().numpy().astype(np.float32))
@@ -297,6 +314,7 @@ def main():
 
         # Draw
 
+        glClearColor(0.15, 0.15, 0.16, 1.0)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         glLoadIdentity()
         glRotatef(pitch, 1, 0, 0)
@@ -313,10 +331,13 @@ def main():
         glBindVertexArray(vao)
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, instance_count)
 
-        glUseProgram(probe_program)
-        glUniformMatrix4fv(probe_mvp_loc, 1, GL_FALSE, get_mvp())
-        glUniform3f(probe_pos_loc, *probe_pos)
-        glBindVertexArray(probe_vao)
+        glUseProgram(laser_program)
+        glUniformMatrix4fv(laser_mvp_loc, 1, GL_FALSE, get_mvp())
+        laser_pos_gl = [i - laser_side_length for i in laser_pos]
+        laser_pos_gl[1] += laser_height / 2
+        glUniform3f(laser_pos_loc, *laser_pos_gl)
+        glUniform1i(laser_on_loc, laser_on)
+        glBindVertexArray(laser_vao)
         glDrawArrays(GL_TRIANGLES, 0, 36)
 
         pygame.display.flip()
