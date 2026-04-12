@@ -17,19 +17,20 @@ uniform int uShownLayers;
 uniform sampler3D uHeatTex;
 uniform vec3 uGridSize;
 
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aOffset;
+layout(location = 0) in vec3 aVertexPos;
+layout(location = 1) in vec3 aInstancePos;
 
 out float vHeat;
 
 void main() {
-    vec3 texCoord = (aPos + aOffset + 0.5) / uGridSize;
+    float l = 1.0;
+    vec3 texCoord = (aVertexPos + aInstancePos + l * 0.5) / (l * (uGridSize - 1.0));
     vHeat = texture(uHeatTex, texCoord).r;
-    if (aOffset.y > float(uShownLayers - 0.1)) {
+    if (aInstancePos.y > float(uShownLayers - 0.1)) {
         gl_Position = vec4(1e10, 1e10, 1e10, 1.0);
         return;
     }
-    gl_Position = uMVP * vec4(aPos + aOffset, 1.0);
+    gl_Position = uMVP * vec4(aVertexPos + aInstancePos, 1.0);
 }
 """
 
@@ -137,23 +138,21 @@ def create_laser_vao(program):
     return vao, height, length
 
 
-def create_cube():
+def create_voxel():
     return create_cuboid(1.0, 1.0, 1.0)
 
 
 def generate_voxel_data(grid_size):
-    positions = []
-    for x in range(grid_size[0]):
-        for y in range(grid_size[1]):
-            for z in range(grid_size[2]):
-                positions.extend([x, y, z])
-    return np.array(positions, dtype='float32')
+    x = [np.arange(grid_size[i] - 1) for i in range(3)]
+    grid = np.meshgrid(*x, indexing='ij')
+    positions = np.stack(grid, axis=-1).astype('float32')
+    return positions
 
 
 def create_voxel_vao(program, grid_size):
-    cube = create_cube()
+    cube = create_voxel()
     positions = generate_voxel_data(grid_size)
-    instance_count = len(positions) // 3
+    instance_count = positions.size // 3
     n_layers = grid_size[1]
 
     vao = glGenVertexArrays(1)
@@ -167,7 +166,7 @@ def create_voxel_vao(program, grid_size):
 
     instance_vbo = glGenBuffers(1)
     glBindBuffer(GL_ARRAY_BUFFER, instance_vbo)
-    glBufferData(GL_ARRAY_BUFFER, positions.nbytes, positions, GL_STATIC_DRAW)
+    glBufferData(GL_ARRAY_BUFFER, positions.nbytes, positions.reshape(-1), GL_STATIC_DRAW)
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 0, None)
     glEnableVertexAttribArray(1)
     glVertexAttribDivisor(1, 1)
