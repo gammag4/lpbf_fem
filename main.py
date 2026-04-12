@@ -202,7 +202,14 @@ def main():
     glEnable(GL_BLEND)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
+    # Init FEM stuff
+
     grid_size = (6, 4, 6)
+    device = torch.device("cuda:0")
+    u_ext = 300.0
+    u_start = 300.0
+    heat_data = torch.full(grid_size, u_start, device=device) # room temp in K
+    c, update_fem = setup_fem_solver(2, heat_data, (1, 1, 1), u_ext)
 
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
     vao, instance_count, n_layers = create_voxel_vao(program, grid_size)
@@ -210,14 +217,6 @@ def main():
     shown_layers_loc = glGetUniformLocation(program, "uShownLayers")
     heat_tex_loc = glGetUniformLocation(program, "uHeatTex")
     grid_size_loc = glGetUniformLocation(program, "uGridSize")
-
-    # Init FEM stuff
-
-    device = torch.device("cuda:0")
-    u_ext = 300.0
-    u_start = 300.0
-    heat_data = torch.full(grid_size, u_start, device=device) # room temp in K
-    c, update_fem = setup_fem_solver(2, heat_data, (1, 1, 1), u_ext)
 
     heat_tex = glGenTextures(1)
     glBindTexture(GL_TEXTURE_3D, heat_tex)
