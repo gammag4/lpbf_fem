@@ -235,7 +235,7 @@ def main():
     laser_on_loc = glGetUniformLocation(laser_program, "uLaserOn")
 
     cam_pos = [0.0, 0.0, -10.0]
-    laser_pos = [0.0, 0.0, 0.0]
+    laser_pos = [0.0, grid_size[1] -1.0, 0.0]
     laser_on = False
     yaw, pitch = 0.0, 0.0
     hidden_layers = 0
