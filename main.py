@@ -181,10 +181,10 @@ def get_mvp():
     glGetFloatv(GL_MODELVIEW_MATRIX, mv)
     proj = (ctypes.c_float * 16)()
     glGetFloatv(GL_PROJECTION_MATRIX, proj)
-    mv_mat = np.array(mv, dtype='float32').reshape(4, 4, order='F')
-    proj_mat = np.array(proj, dtype='float32').reshape(4, 4, order='F')
+    mv_mat = np.array(mv, dtype='float32').reshape(4, 4).T
+    proj_mat = np.array(proj, dtype='float32').reshape(4, 4).T
     mvp = np.dot(proj_mat, mv_mat)
-    return mvp.flatten(order='F').ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    return mvp.T.flatten().ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 
 
 def main():
