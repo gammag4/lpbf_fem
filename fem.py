@@ -15,15 +15,19 @@ logger.remove()
 logger.add(sys.stderr, level="WARNING") 
 
 
-def print_b_spline(x0):
-    x = (torch.stack(torch.meshgrid(*[torch.arange(j) for j in (20, 20, 20)], indexing='ij'), dim=-1) - 0) *0.3 - 1
-    tensor = compute_b_spline(x, c)
+def plot_func(tensor, x):
+    # x = (torch.stack(torch.meshgrid(*[torch.arange(j) for j in (20, 20, 20)], indexing='ij'), dim=-1) - 0) * 0.3 - 1
     
     # Assuming 'tensor' is your (n, 4) array
-    # Columns: 0=x, 1=y, 2=z, 3=f(x,y,z)
-    x = x[..., 0].detach().cpu().numpy().flatten()
-    y = x[..., 1].detach().cpu().numpy().flatten()
-    z = x[..., 2].detach().cpu().numpy().flatten()
+    # Columns: 0 = x, 1 = y, 2 = z, 3 = f(x, y, z)
+    if type(x) is torch.Tensor:
+        y = x[..., 1].detach().cpu().numpy().flatten()
+        z = x[..., 2].detach().cpu().numpy().flatten()
+        x = x[..., 0].detach().cpu().numpy().flatten()
+    else:
+        y = x[..., 1].flatten()
+        z = x[..., 2].flatten()
+        x = x[..., 0].flatten()
     f = tensor.detach().cpu().numpy().flatten()
     import matplotlib.pyplot as plt
     import matplotlib.cm as cm
