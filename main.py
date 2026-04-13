@@ -21,8 +21,10 @@ layout(location = 0) in vec3 aVertexPos;
 layout(location = 1) in vec3 aInstancePos;
 
 out float vHeat;
+out vec3 vFragPos;
 
 void main() {
+    vFragPos = aVertexPos;
     vec3 pos = aVertexPos + aInstancePos + 0.5;
     vec3 texCoord = pos / (uGridSize - 1.0);
     vHeat = texture(uHeatTex, texCoord).r;
@@ -38,12 +40,17 @@ FRAGMENT_SHADER = """
 #version 330 core
 
 in float vHeat;
+in vec3 vFragPos;
 
 out vec4 FragColor;
 
 void main() {
-    float red = max(0.0, min(1.0, (1.0 / 11.0) * log2(vHeat + 1.0)));
-    //float red = max(0.0, min(1.0, vHeat / 2048));
+    vec3 b = vFragPos * vFragPos * 1.0;
+    //float b2 = b.x + b.y + b.z;
+    float b2 = 0;
+    float heat = vHeat * (1.0 - b2);
+    float red = max(0.0, min(1.0, (1.0 / 11.0) * log2(heat + 1.0)));
+    //float red = max(0.0, min(1.0, heat / 2048));
     FragColor = vec4(red, 0.0, 0.0, 1.0);
 }
 """
@@ -201,7 +208,7 @@ def main():
     u_ext = 300.0
     u_start = 300.0
     heat_data = torch.full(grid_size, u_start, device=device) # room temp in K
-    c, update_fem = setup_fem_solver(1, heat_data, data_points_interval, u_ext)
+    c, update_fem = setup_fem_solver(2, heat_data, data_points_interval, u_ext)
 
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
     vao, instance_count, n_layers = create_voxel_vao(program, grid_size)
