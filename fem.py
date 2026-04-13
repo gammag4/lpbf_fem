@@ -320,7 +320,7 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     device = starting_data_points.device
     sdeg = spline_degree
     np = starting_data_points.shape # number of points
-    lp = data_points_interval # interval between points
+    lp = (data_points_interval,) * 3 # interval between points
     od = tuple([((sdeg + 1) / 2) * l for l in (lp)])
     odt = torch.tensor(od, device=device)
 
@@ -328,7 +328,7 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     compute_b_spline_all = lambda x: b_spline_3d_all(sdeg, lp, np, x + odt)
     compute_grad_b_spline_all = lambda x: grad_b_spline_3d_all(sdeg, lp, np, x + odt)
 
-    x0 = torch.stack(torch.meshgrid(*[torch.arange(j, device=device) for j in np], indexing='ij'), dim=-1)
+    x0 = torch.stack(torch.meshgrid(*[torch.arange(j, device=device) * l for j, l in zip(np, lp)], indexing='ij'), dim=-1)
     bsp0 = compute_b_spline_all(x0)
     compute_heat = lambda c: einx.dot('a b c, a b c i j k -> i j k', c, bsp0)
 
