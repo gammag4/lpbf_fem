@@ -321,12 +321,11 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     sdeg = spline_degree
     np = starting_data_points.shape # number of points
     lp = (data_points_interval,) * 3 # interval between points
-    od = tuple([((sdeg + 1) / 2) * l for l in (lp)])
-    odt = torch.tensor(od, device=device)
+    od = torch.tensor([((sdeg + 1) / 2) * l for l in (lp)], device=device)
 
     # x: tensor shape (...n, 3), c: tensor shape np
-    compute_b_spline_all = lambda x: b_spline_3d_all(sdeg, lp, np, x + odt)
-    compute_grad_b_spline_all = lambda x: grad_b_spline_3d_all(sdeg, lp, np, x + odt)
+    compute_b_spline_all = lambda x: b_spline_3d_all(sdeg, lp, np, x + od)
+    compute_grad_b_spline_all = lambda x: grad_b_spline_3d_all(sdeg, lp, np, x + od)
 
     x0 = torch.stack(torch.meshgrid(*[torch.arange(j, device=device) * l for j, l in zip(np, lp)], indexing='ij'), dim=-1)
     bsp0 = compute_b_spline_all(x0)
@@ -352,7 +351,7 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     h = 15.0
 
     N_int = 1500
-    integration_domain = [[o, (o + l * (nb - 1))] for o, l, nb in zip(od, lp, np)]
+    integration_domain = [[0, l * (nb - 1)] for l, nb in zip(lp, np)]
 
     print('creating matrices...')
 
@@ -400,8 +399,8 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     def compute_f(laser_pos, laser_on):
         if not laser_on:
             return torch.zeros(np, device=device)
-
-        o = [laser_pos[2], integration_domain[1][1] - od[1], laser_pos[0]] # TODO for some reason laser x z are reversed fix that
+        
+        o = [laser_pos[2], integration_domain[1][1], laser_pos[0]] # TODO for some reason laser x z are reversed fix that
         int_range = [[o[0] - 3 * r_l, o[0] + 3 * r_l], [o[1] - 5 / alpha_l, o[1]], [o[2] - 3 * r_l, o[2] + 3 * r_l]]
         f_b = lambda x: compute_b_spline_all(x) * Q(x[..., 0] - o[0], o[1] - x[..., 1], x[..., 2] - o[2])
         f = integrate_over_volume(f_b, N_int, int_range)
