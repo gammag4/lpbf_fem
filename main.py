@@ -1,3 +1,4 @@
+import sys
 import ctypes
 import math
 import pygame
@@ -183,7 +184,21 @@ def get_mvp():
     return mvp.T.flatten().ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 
 
+def wrong_args_err():
+    print(f'Wrong arguments: {sys.argv}')
+    print('Usage: python main.py <grid_x> <grid_y> <grid_z>')
+    print('Example: python main.py 4 3 4')
+
+
 def main():
+    if len(sys.argv) != 4:
+        wrong_args_err()
+    try:
+        grid_size = [int(i) for i in sys.argv[1:]]
+    except ValueError:
+        wrong_args_err()
+        return
+
     pygame.init()
     display = (800, 600)
     pygame.display.set_mode(display, DOUBLEBUF | OPENGL)
@@ -202,7 +217,7 @@ def main():
 
     laser_height = 2.0
     laser_side_length = 0.5
-    grid_size = (7, 4, 7)
+    grid_size = tuple(grid_size)
     data_points_interval = 0.01 # 1cm
     device = torch.device("cuda:0")
     u_ext = 300.0
