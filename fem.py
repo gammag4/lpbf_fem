@@ -230,15 +230,15 @@ def integrate_over_surface(surface, func, N=1000):
         res = f.reshape(*f.shape[:-1], *p_shape) * J
         return res.sum(dim=-1).movedim(-1, 0)
     
-    simpson = tq.Simpson()
-    res = simpson.integrate(
+    integrator = tq.Simpson()
+    res = integrator.integrate(
         surface_integrand,
         dim=2,
         N=N,
         integration_domain=[[0, 1], [0, 1]],
         backend="torch"
     )
-    return res
+    return res.float()
 
 
 # func(p: tensor (...n (points), 3 (coords))): tensor: (...n,)
@@ -246,15 +246,15 @@ def integrate_over_volume(func, N=1000, integration_domain=[[0, 1], [0, 1], [0, 
     def volume_integrand(xyz):
         return func(xyz).movedim(-1, 0)
 
-    simpson = tq.Simpson()
-    res = simpson.integrate(
+    integrator = tq.Simpson()
+    res = integrator.integrate(
         volume_integrand,
         dim=3,
         N=N,
         integration_domain=integration_domain,
         backend="torch"
     )
-    return res
+    return res.float()
 
 
 # func(p: tensor (...n (points), 3 (coords))): tensor: (...n,)
@@ -352,7 +352,6 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     h = 15.0
 
     N_int = 1500
-    N_int2 = 1500
     integration_domain = [[o, (o + l * (nb - 1))] for o, l, nb in zip(od, lp, np)]
 
     print('creating matrices...')
@@ -360,11 +359,11 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     f_MB = lambda x: (lambda res: einx.dot('a b c n, i j k n -> a b c i j k n', res, res))(compute_b_spline_all(x))
     f_K = lambda x: (lambda res: einx.dot('a b c n n2, i j k n n2 -> a b c i j k n n2', res, res).sum(dim=-1))(compute_grad_b_spline_all(x))
 
-    M2 = rho * c_p * integrate_over_volume(f_MB, N_int2, integration_domain)
-    B2 = kappa * integrate_over_volume(f_K, N_int2, integration_domain) + h * integrate_over_boundary_box(f_MB, device, N_int2, integration_domain)
+    M2 = rho * c_p * integrate_over_volume(f_MB, N_int, integration_domain)
+    B2 = kappa * integrate_over_volume(f_K, N_int, integration_domain) + h * integrate_over_boundary_box(f_MB, device, N_int, integration_domain)
 
     f_b = lambda x: compute_b_spline_all(x)
-    b2 = h * u_ext * integrate_over_boundary_box(f_b, device, N_int2, integration_domain)
+    b2 = h * u_ext * integrate_over_boundary_box(f_b, device, N_int, integration_domain)
 
     print('matrices created')
 
