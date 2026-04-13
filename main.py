@@ -23,14 +23,14 @@ layout(location = 1) in vec3 aInstancePos;
 out float vHeat;
 
 void main() {
-    float l = 1.0;
-    vec3 texCoord = (aVertexPos + aInstancePos + l * 0.5) / (l * (uGridSize - 1.0));
+    vec3 pos = aVertexPos + aInstancePos + 0.5;
+    vec3 texCoord = pos / (uGridSize - 1.0);
     vHeat = texture(uHeatTex, texCoord).r;
     if (aInstancePos.y > float(uShownLayers - 0.1)) {
         gl_Position = vec4(1e10, 1e10, 1e10, 1.0);
         return;
     }
-    gl_Position = uMVP * vec4(aVertexPos + aInstancePos, 1.0);
+    gl_Position = uMVP * vec4(pos, 1.0);
 }
 """
 
@@ -42,7 +42,7 @@ in float vHeat;
 out vec4 FragColor;
 
 void main() {
-    float red = min(1.0, (1.0 / 11.0) * log2(vHeat + 1.0));
+    float red = max(0.0, min(1.0, (1.0 / 11.0) * log2(vHeat + 1.0)));
     //float red = max(0.0, min(1.0, vHeat / 2048));
     FragColor = vec4(red, 0.0, 0.0, 1.0);
 }
@@ -54,10 +54,10 @@ LASER_VERTEX_SHADER = """
 uniform mat4 uMVP;
 uniform vec3 uLaserPos;
 
-layout(location = 0) in vec3 aPos;
+layout(location = 0) in vec3 aVertexPos;
 
 void main() {
-    gl_Position = uMVP * vec4(aPos + uLaserPos, 1.0);
+    gl_Position = uMVP * vec4(aVertexPos + uLaserPos, 1.0);
 }
 """
 
@@ -116,14 +116,8 @@ def create_cuboid(sx, sy, sz):
     ], dtype='float32')
 
 
-def create_laser_cube(height, length):
-    return create_cuboid(length, height, length)
-
-
-def create_laser_vao(program):
-    height = 2
-    length = 0.5
-    cube = create_laser_cube(height, length)
+def create_laser_vao(program, height, length):
+    cube = create_cuboid(length, height, length)
 
     vao = glGenVertexArrays(1)
     glBindVertexArray(vao)
@@ -135,11 +129,7 @@ def create_laser_vao(program):
     glEnableVertexAttribArray(0)
 
     glBindVertexArray(0)
-    return vao, height, length
-
-
-def create_voxel():
-    return create_cuboid(1.0, 1.0, 1.0)
+    return vao
 
 
 def generate_voxel_data(grid_size):
@@ -150,7 +140,7 @@ def generate_voxel_data(grid_size):
 
 
 def create_voxel_vao(program, grid_size):
-    cube = create_voxel()
+    cube = create_cuboid(1.0, 1.0, 1.0)
     positions = generate_voxel_data(grid_size)
     instance_count = positions.size // 3
     n_layers = grid_size[1]
@@ -203,12 +193,15 @@ def main():
 
     # Init FEM stuff
 
-    grid_size = (6, 4, 6)
+    laser_height = 2.0
+    laser_side_length = 0.5
+    grid_size = (7, 4, 7)
+    data_points_interval = 0.01 # 1cm
     device = torch.device("cuda:0")
     u_ext = 300.0
     u_start = 300.0
     heat_data = torch.full(grid_size, u_start, device=device) # room temp in K
-    c, update_fem = setup_fem_solver(2, heat_data, (1, 1, 1), u_ext)
+    c, update_fem = setup_fem_solver(1, heat_data, data_points_interval, u_ext)
 
     program = create_shader_program(VERTEX_SHADER, FRAGMENT_SHADER)
     vao, instance_count, n_layers = create_voxel_vao(program, grid_size)
@@ -229,13 +222,13 @@ def main():
     glTexParameterfv(GL_TEXTURE_3D, GL_TEXTURE_BORDER_COLOR, (0.0, 0.0, 0.0, 0.0))
 
     laser_program = create_shader_program(LASER_VERTEX_SHADER, LASER_FRAGMENT_SHADER)
-    laser_vao, laser_height, laser_side_length = create_laser_vao(laser_program)
+    laser_vao = create_laser_vao(laser_program, laser_height, laser_side_length)
     laser_mvp_loc = glGetUniformLocation(laser_program, "uMVP")
     laser_pos_loc = glGetUniformLocation(laser_program, "uLaserPos")
     laser_on_loc = glGetUniformLocation(laser_program, "uLaserOn")
 
     cam_pos = [0.0, 0.0, -10.0]
-    laser_pos = [0.0, grid_size[1] -1.0, 0.0]
+    laser_pos = [0.0, grid_size[1] - 1.0, 0.0]
     laser_on = False
     yaw, pitch = 0.0, 0.0
     hidden_layers = 0
@@ -302,7 +295,7 @@ def main():
 
         # Update FEM stuff
 
-        heat_data, c = update_fem(laser_pos, laser_on, c, delta_t)
+        heat_data, c = update_fem([i * data_points_interval for i in laser_pos], laser_on, c, delta_t)
         heat_arr = np.ascontiguousarray(heat_data.detach().cpu().numpy().astype(np.float32))
         print('temp mean min max: ', heat_arr.mean(), heat_arr.min(), heat_arr.max())
         print('temp start middle end: ', heat_arr[0, 0, 0], heat_arr[grid_size[0] // 2, grid_size[1] // 2, grid_size[2] // 2], heat_arr[-1, -1, -1])
@@ -323,7 +316,7 @@ def main():
         glUniformMatrix4fv(mvp_loc, 1, GL_FALSE, get_mvp())
         glUniform1i(shown_layers_loc, n_layers - hidden_layers)
         glUniform1i(heat_tex_loc, 0)
-        glUniform3f(grid_size_loc, float(grid_size[0]), float(grid_size[1]), float(grid_size[2]))
+        glUniform3f(grid_size_loc, *[float(i) for i in grid_size])
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_3D, heat_tex)
         glBindVertexArray(vao)
@@ -331,7 +324,7 @@ def main():
 
         glUseProgram(laser_program)
         glUniformMatrix4fv(laser_mvp_loc, 1, GL_FALSE, get_mvp())
-        laser_pos_gl = [i - laser_side_length for i in laser_pos]
+        laser_pos_gl = [*laser_pos]
         laser_pos_gl[1] += laser_height / 2
         glUniform3f(laser_pos_loc, *laser_pos_gl)
         glUniform1i(laser_on_loc, laser_on)
