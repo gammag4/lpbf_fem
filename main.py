@@ -278,7 +278,7 @@ def main():
         ]
 
         keys = pygame.key.get_pressed()
-        speed = 0.2
+        speed = 10.0 * delta_t
         if keys[K_w]:
             for i in range(3): cam_pos[i] += forward[i] * speed
         if keys[K_s]:
@@ -292,9 +292,9 @@ def main():
         if keys[K_LCTRL]:
             for i in range(3): cam_pos[i] -= up[i] * speed
 
-        cube_speed = 0.5
-        if keys[K_i]: laser_pos[2] += cube_speed
-        if keys[K_k]: laser_pos[2] -= cube_speed
+        cube_speed = 10.0 * delta_t
+        if keys[K_i]: laser_pos[2] -= cube_speed
+        if keys[K_k]: laser_pos[2] += cube_speed
         if keys[K_j]: laser_pos[0] -= cube_speed
         if keys[K_l]: laser_pos[0] += cube_speed
 
