@@ -297,8 +297,6 @@ def main():
         if keys[K_k]: laser_pos[2] -= cube_speed
         if keys[K_j]: laser_pos[0] -= cube_speed
         if keys[K_l]: laser_pos[0] += cube_speed
-        if keys[K_u]: laser_pos[1] -= cube_speed
-        if keys[K_o]: laser_pos[1] += cube_speed
 
         # Update FEM stuff
 
