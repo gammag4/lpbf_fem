@@ -6,6 +6,8 @@ import torchquad as tq
 import cupy as cp
 from cupyx.scipy.sparse.linalg import cg
 import torch.utils.dlpack as dlpack
+import matplotlib.pyplot as plt
+import matplotlib.cm as cm
 
 
 tq.set_up_backend("torch", data_type="float32")
@@ -13,6 +15,29 @@ tq.set_up_backend("torch", data_type="float32")
 # suppress torchquad print stuff
 logger.remove()
 logger.add(sys.stderr, level="WARNING") 
+
+
+def plot_heatmap(x, y):
+    # 1. Prepare data (ensure it's on CPU and converted to numpy)
+    x_np = x.detach().cpu().numpy()
+    y_np = y.detach().cpu().numpy()
+
+    # 2. Set up the 3D plot
+    fig = plt.figure(figsize=(10, 7))
+    ax = fig.add_subplot(111, projection='3d')
+
+    # 3. Create the scatter plot
+    # x[:, 0] is X, x[:, 1] is Y, and y is the height (Z)
+    img = ax.scatter(x_np[:, 0], x_np[:, 1], y_np, 
+                    c=y_np, cmap='magma', alpha=0.8)
+
+    # 4. Add labels and colorbar
+    ax.set_xlabel('X Position')
+    ax.set_ylabel('Y Position')
+    ax.set_zlabel('Function Value (y)')
+    fig.colorbar(img, ax=ax, label='Value Intensity')
+
+    plt.show()
 
 
 def plot_func(tensor, x):
@@ -29,8 +54,6 @@ def plot_func(tensor, x):
         z = x[..., 2].flatten()
         x = x[..., 0].flatten()
     f = tensor.detach().cpu().numpy().flatten()
-    import matplotlib.pyplot as plt
-    import matplotlib.cm as cm
 
     # 1. Normalize your f values to [0, 1] for the colormap
     f_min, f_max = f.min(), f.max()

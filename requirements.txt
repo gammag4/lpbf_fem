@@ -6,3 +6,4 @@ torch
 torchquad
 cupy-cuda13x
 pytest
+matplotlib
