@@ -346,13 +346,13 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     b2 = torch.zeros(np, device=device)
 
     # heat diffusion properties
-    rho = 0.5 * 8000
-    c_p = 500
+    rho = 4000.0
+    c_p = 500.0
     kappa = 0.5
-    h = 15
+    h = 15.0
 
-    N_int = 1000
-    N_int2 = 1000
+    N_int = 1500
+    N_int2 = 1500
     integration_domain = [[o, (o + l * (nb - 1))] for o, l, nb in zip(od, lp, np)]
 
     print('creating matrices...')
