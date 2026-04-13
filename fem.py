@@ -390,10 +390,11 @@ def setup_fem_solver(spline_degree, starting_data_points, data_points_interval, 
     P_l = 200.0
     r_l = 0.00004
     v_l = 0.8
-    alpha_l = 1500.0
+    alpha_l = 50000.0
 
     # TODO we assume v = 0 for now (time-independent)
-    Q = lambda x, y, z: (2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2)) * ((-2 / (r_l ** 2)) * (x.square() + z.square()) - alpha_l * y).exp()
+    # TODO using scaling factor of 10 for now bc with these properties the laser heats too slowly
+    Q = lambda x, y, z: 10 * (2 * alpha_l * A_l * P_l / (torch.pi * r_l ** 2)) * ((-2 / (r_l ** 2)) * (x.square() + z.square()) - alpha_l * y).exp()
 
     # TODO add delta_t
     def compute_f(laser_pos, laser_on):
