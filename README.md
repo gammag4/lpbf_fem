@@ -9,6 +9,8 @@ Requirements:
 - CUDA
 - Python
 
+Running:
+
 ```bash
 git clone https://github.com/gammag4/lpbf_fem.git
 cd lpbf_fem
